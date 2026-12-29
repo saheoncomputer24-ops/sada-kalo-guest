@@ -102,7 +102,9 @@ async function handle(s){
   if(m.type==='full'&&m.to===myId){status('⛔ রুমে ইতিমধ্যে ৮ জন পূর্ণ হয়ে গেছে, আর যুক্ত হওয়া যাবে না।');leave();return}
   if(m.type==='rejected'&&m.to===myId){status('⛔ উপস্থাপক অনুমোদন দেননি।');leave();return}
   if(m.type==='offer'&&m.to===myId&&pc){
+    if(remoteSet&&!m.restart)return;
     if(joinTimer){clearInterval(joinTimer);joinTimer=null}
+    status('✅ উপস্থাপক অনুমোদন দিয়েছেন, যুক্ত হওয়া হচ্ছে…');
     try{
       await pc.setRemoteDescription({type:'offer',sdp:m.sdp});remoteSet=true;
       for(const c of iceQueue){try{await pc.addIceCandidate(c)}catch(e){}}
@@ -124,13 +126,14 @@ $('joinBtn').onclick=async()=>{
     stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},facingMode:'user'},audio:{echoCancellation:true,noiseSuppression:true}});
   }catch(e){status('❌ ক্যামেরা/মাইকের অনুমতি পাওয়া যায়নি। ব্রাউজারে অনুমতি দিয়ে আবার চেষ্টা করুন।');return}
   $('self').srcObject=stream;
-  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]});
+  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayprojectsecret'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayprojectsecret'},{urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayprojectsecret'}]});
   stream.getTracks().forEach(t=>pc.addTrack(t,stream));
   pc.onicecandidate=e=>{if(e.candidate)send({type:'ice',to:'host',cand:e.candidate})};
   pc.ontrack=e=>{const hs=e.streams[0]||new MediaStream([e.track]);if($('host').srcObject!==hs)$('host').srcObject=hs};
   pc.onconnectionstatechange=()=>{
     if(pc.connectionState==='connected'){joined=true;status('✅ উপস্থাপকের সঙ্গে যুক্ত হয়েছেন। আপনার ছবি ও কথা পডকাস্টে যাচ্ছে। এই পেজ খোলা রাখুন, হেডফোন ব্যবহার করুন।')}
-    if(pc.connectionState==='failed')status('❌ সংযোগ ছিন্ন হয়েছে। ইন্টারনেট দেখে আবার যুক্ত হোন।');
+    if(pc.connectionState==='failed')status('❌ সংযোগ হয়নি। Wi-Fi বা ভালো ইন্টারনেটে আবার “যুক্ত হোন” চাপুন, উপস্থাপককেও জানান।');
+    if(pc.connectionState==='disconnected')status('⏳ সংযোগ দুর্বল, আবার চেষ্টা হচ্ছে… এই পেজ খোলা রাখুন।');
   };
   roomCode=room;pollSince=Math.floor(Date.now()/1000)-5;
   if(pollTimer)clearInterval(pollTimer);
@@ -142,7 +145,7 @@ $('joinBtn').onclick=async()=>{
   pollTimer=setInterval(poll,2000);poll();
   const k=(params.get('k')||'').replace(/[^a-zA-Z0-9]/g,'');
   hostId='sadakalo'+room+k+'host';
-  sig=peerSignal(myId,onSignal,ok=>{if(ok&&!joined)status('⏳ উপস্থাপকের উত্তরের অপেক্ষা… রুম খোলা থাকলে কিছুক্ষণেই যুক্ত হবেন।')});
+  sig=peerSignal(myId,onSignal,ok=>{if(!joined)status(ok?'📨 অনুরোধ উপস্থাপকের কাছে পাঠানো হয়েছে। তিনি “অনুমোদন দাও” চাপলেই যুক্ত হবেন, এই পেজ খোলা রাখুন।':'⏳ সংযোগ আবার চেষ্টা হচ্ছে… ইন্টারনেট দেখুন, এই পেজ খোলা রাখুন।')});
   const sendJoin=()=>send({type:'join',name:($('name').value.trim()||'অতিথি')});
   sendJoin();
   if(joinTimer)clearInterval(joinTimer);
