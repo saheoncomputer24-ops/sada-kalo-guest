@@ -50,7 +50,7 @@ function status(t){$('status').textContent=t}
 function peerSignal(myId,onMsg,onState){
   let ws=null,closed=false,connected=false,queue=[],pingTimer=null;
   const token=Math.random().toString(36).slice(2,12);
-  const typeMap={join:'OFFER',offer:'OFFER',answer:'ANSWER',ice:'CANDIDATE',leave:'LEAVE',full:'ANSWER'};
+  const typeMap={join:'OFFER',offer:'OFFER',answer:'ANSWER',ice:'CANDIDATE',leave:'LEAVE',full:'ANSWER',rejected:'ANSWER'};
   function connect(){
     if(closed)return;
     try{ws=new WebSocket('wss://0.peerjs.com/peerjs?key=peerjs&id='+encodeURIComponent(myId)+'&token='+token)}catch(e){setTimeout(connect,2500);return}
@@ -95,6 +95,7 @@ async function handle(s){
   let m;try{m=JSON.parse(s)}catch(e){return}
   if(!m||m.from===myId)return;
   if(m.type==='full'&&m.to===myId){status('⛔ রুমে ইতিমধ্যে ৮ জন পূর্ণ হয়ে গেছে, আর যুক্ত হওয়া যাবে না।');leave();return}
+  if(m.type==='rejected'&&m.to===myId){status('⛔ উপস্থাপক অনুমোদন দেননি।');leave();return}
   if(m.type==='offer'&&m.to===myId&&pc){
     if(joinTimer){clearInterval(joinTimer);joinTimer=null}
     try{
@@ -134,7 +135,7 @@ $('joinBtn').onclick=async()=>{
   if(joinTimer)clearInterval(joinTimer);
   joinTimer=setInterval(sendJoin,6000);
   $('joinBtn').disabled=true;$('leaveBtn').disabled=false;$('micBtn').disabled=false;$('camBtn').disabled=false;
-  status('⏳ উপস্থাপকের উত্তরের অপেক্ষা…');
+  status('⏳ উপস্থাপকের অনুমোদনের অপেক্ষা… তিনি অনুমোদন দিলেই যুক্ত হবেন।');
 };
 function leave(){
   if(sig&&pc)try{send({type:'leave'})}catch(e){}
