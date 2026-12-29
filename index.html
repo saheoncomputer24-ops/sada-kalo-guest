@@ -74,18 +74,23 @@ function peerSignal(myId,onMsg,onState){
   };
 }
 // ===== অতিথি হিসেবে যুক্ত হওয়া =====
-let myId='skg'+Math.random().toString(36).slice(2,11),pc=null,stream=null,sig=null,hostId='',joinTimer=null,iceQueue=[],remoteSet=false,joined=false;
+let myId='skg'+Math.random().toString(36).slice(2,11),pc=null,stream=null,sig=null,hostId='',joinTimer=null,iceQueue=[],remoteSet=false,joined=false,roomCode='',pollTimer=null,pollSince=0;const seenIds={},seenMid={};
 function send(obj){
   obj.from=myId;obj.time=Date.now();
   const s=JSON.stringify(obj),parts=[];
   for(let i=0;i<s.length;i+=2400)parts.push(s.slice(i,i+2400));
   const mid='m'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-  parts.forEach((data,i)=>sig.sendTo(hostId,obj.type,JSON.stringify({pod:1,mid,part:i,parts:parts.length,data})));
+  parts.forEach((data,i)=>{const env=JSON.stringify({pod:1,mid,part:i,parts:parts.length,data});
+    try{sig.sendTo(hostId,obj.type,env)}catch(e){}
+    // বিকল্প পথ: PeerJS আটকে গেলেও অনুরোধ ntfy দিয়ে উপস্থাপকের কাছে পৌঁছাবে
+    if(roomCode)fetch('https://ntfy.sh/sadakalo-pod-'+roomCode,{method:'POST',body:env}).catch(()=>{});
+  });
 }
 const chunks={};
 function onSignal(text){
   let env;try{env=JSON.parse(text)}catch(e){return}
   if(!env||!env.pod)return;
+  if(env.mid){if(seenMid[env.mid+'/'+env.part])return;seenMid[env.mid+'/'+env.part]=1}
   if(env.parts===1){handle(env.data);return}
   const c=chunks[env.mid]||(chunks[env.mid]={got:0,parts:env.parts,data:[]});
   if(c.data[env.part]===undefined){c.data[env.part]=env.data;c.got++}
@@ -127,6 +132,14 @@ $('joinBtn').onclick=async()=>{
     if(pc.connectionState==='connected'){joined=true;status('✅ উপস্থাপকের সঙ্গে যুক্ত হয়েছেন। আপনার ছবি ও কথা পডকাস্টে যাচ্ছে। এই পেজ খোলা রাখুন, হেডফোন ব্যবহার করুন।')}
     if(pc.connectionState==='failed')status('❌ সংযোগ ছিন্ন হয়েছে। ইন্টারনেট দেখে আবার যুক্ত হোন।');
   };
+  roomCode=room;pollSince=Math.floor(Date.now()/1000)-5;
+  if(pollTimer)clearInterval(pollTimer);
+  const poll=async()=>{try{const r=await fetch('https://ntfy.sh/sadakalo-pod-'+roomCode+'/json?poll=1&since='+pollSince);
+    if(!r.ok)return;const t=await r.text();
+    t.split('\n').forEach(line=>{if(!line.trim())return;let m;try{m=JSON.parse(line)}catch(e){return}
+      if(m.event!=='message'||!m.message||seenIds[m.id])return;seenIds[m.id]=1;onSignal(m.message)});
+  }catch(e){}};
+  pollTimer=setInterval(poll,2000);poll();
   const k=(params.get('k')||'').replace(/[^a-zA-Z0-9]/g,'');
   hostId='sadakalo'+room+k+'host';
   sig=peerSignal(myId,onSignal,ok=>{if(ok&&!joined)status('⏳ উপস্থাপকের উত্তরের অপেক্ষা… রুম খোলা থাকলে কিছুক্ষণেই যুক্ত হবেন।')});
@@ -140,6 +153,7 @@ $('joinBtn').onclick=async()=>{
 function leave(){
   if(sig&&pc)try{send({type:'leave'})}catch(e){}
   if(joinTimer){clearInterval(joinTimer);joinTimer=null}
+  if(pollTimer){clearInterval(pollTimer);pollTimer=null}
   if(pc){try{pc.close()}catch(e){}pc=null}
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
   if(sig){sig.close();sig=null}
